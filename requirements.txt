@@ -1,0 +1,6 @@
+streamlit>=1.46
+biopython>=1.83
+logomaker
+matplotlib
+pandas
+openpyxl

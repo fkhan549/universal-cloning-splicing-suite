@@ -1,0 +1,6 @@
+{
+  "_status": "PLACEHOLDER - real values are loaded in Step 5 (Splicing tab). Do not use for analysis yet.",
+  "_schema": "pwm: {motif: {threshold: float, matrix: {A:[...],C:[...],G:[...],T:[...]}}}; hexamers: {set_name: [6-mers]}",
+  "pwm": {"SRSF1": {}, "SRSF2": {}, "SRSF5": {}, "SRSF6": {}},
+  "hexamers": {"RESCUE_ESE": [], "FAS_ESS": []}
+}

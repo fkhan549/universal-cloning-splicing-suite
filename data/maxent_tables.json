@@ -1,0 +1,6 @@
+{
+  "_status": "PLACEHOLDER - real values are loaded in Step 5 (Splicing tab). Do not use for analysis yet.",
+  "_schema": "donor_9mer and acceptor_23mer scoring tables (pure-Python lookup, no compiled code)",
+  "donor_9mer": {},
+  "acceptor_23mer": {}
+}
