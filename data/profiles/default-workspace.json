@@ -1,0 +1,49 @@
+{
+  "profile_name": "Default Workspace",
+  "updated_at": "2026-12-13 18:47:01",
+  "workspace": {
+    "construct": null,
+    "meta": null,
+    "variants": [],
+    "report": [],
+    "errors": [],
+    "fetched": {},
+    "vtext": "",
+    "ins_text": "",
+    "fwd": "",
+    "rev": "",
+    "frame": "Unknown"
+  },
+  "theme": {
+    "preset": "Slate Cyan",
+    "bg": "#111922",
+    "ac": "#2BB6C4",
+    "tx": "#CBD5E1"
+  },
+  "primer_check": {
+    "sc_cl": "",
+    "sc_mp": "",
+    "sc_frame": "Auto"
+  },
+  "designer": {
+    "ucsc_region": null,
+    "ucsc_fwd_range": null,
+    "ucsc_rev_range": null,
+    "mutants": [],
+    "mut_result": null
+  },
+  "notebook": {
+    "nb_spread": 5,
+    "nb_data": {
+      "s3_col_test": 0,
+      "s3_col_neg": 0,
+      "s5m_mini_conc": 0.0,
+      "s5m_a260_280": 1.85,
+      "s3_digest": "",
+      "s3_seq_status": "Pending",
+      "s5m_starter": false,
+      "s5m_maxi_cult": false,
+      "s5m_maxi_conc": 0.0
+    }
+  }
+}

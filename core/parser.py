@@ -38,6 +38,7 @@ class Variant:
     ref: str                      # forward-strand bases ('' = insertion)
     alt: str                      # forward-strand bases ('' = deletion)
     found_on: str = "+"
+    note: str = ""
 
 
 def revcomp(s):
@@ -98,21 +99,19 @@ def assemble_construct(vector, insert_raw, enzyme, name="construct"):
     rep = []
     vsites = find_all(vector.seq, site, vector.circular, both_strands=False)
     if len(vsites) != 1:
-        raise SeqError(f"Vector has {len(vsites)} {enzyme} sites ({site}); need exactly 1 to clone.")
+        raise SeqError(f"The vector has {len(vsites)} {enzyme} sites ({site}) but needs exactly one so it can be cut open. Choose a different enzyme.")
     vcut = vsites[0][0] + cut
     ins = re.sub(r"\s+", "", insert_raw)
     isites = [p for p, _ in find_all(ins, site, False, both_strands=False)]
     if len(isites) == 0:
         frag = ins
-        rep.append(("warning", f"Insert has no {enzyme} sites; placing it directly at the vector cut point. "
-                               "(Real cloning needs primer tails - Tool A will check these.)"))
+        rep.append(("warning", f"Your insert has no {enzyme} sites, so it was placed straight into the vector at the cut point. In real cloning, your PCR primers must add {enzyme} sites to the insert. Tool A can check them."))
     elif len(isites) == 2:
         frag = ins[isites[0] + cut: isites[1] + cut]
-        rep.append(("pass", f"Insert digested with {enzyme}; external bases trimmed."))
+        rep.append(("pass", f"The insert was cut with {enzyme} and the extra bases outside the cut sites were removed."))
     else:
-        raise SeqError(f"Insert has {len(isites)} {enzyme} sites; expected 0 (raw) or 2 (tailed ends). "
-                       "Internal sites would cut the insert.")
-    rep.append(("pass", f"Insert placed in 5'→3' orientation as supplied ({len(frag)} bp)."))
+        raise SeqError(f"Your insert has {len(isites)} {enzyme} sites. It should have none (untailed) or exactly two (one at each end). Extra sites inside the insert would cut it into pieces.")
+    rep.append(("pass", f"The insert ({len(frag)} bp) was added in the same direction you supplied it."))
     raw = vector.raw[:vcut] + frag + vector.raw[vcut:]
     feats = []
     for f in vector.features:
@@ -147,13 +146,13 @@ def simulate_pcr(template, fwd, rev):
     t, f, r = _clean_seq(template), _clean_seq(fwd), _clean_seq(rev)
     a, b = _anneal(f, t), _anneal(r, revcomp(t))
     if not a:
-        raise SeqError("Forward primer: no 3' end of >=15 nt matches the insert/template.")
+        raise SeqError("The forward primer does not match your insert. Its last 15 or more bases (3' end) must match the insert exactly. Check the sequence.")
     if not b:
-        raise SeqError("Reverse primer: no 3' end of >=15 nt matches the insert/template (check orientation).")
+        raise SeqError("The reverse primer does not match your insert. Its last 15 or more bases (3' end) must match the opposite strand. Check that you pasted it 5' to 3'.")
     (nf, pf), (nr, j) = a, b
     end = len(t) - j - nr
     if pf + nf > end:
-        raise SeqError("Primers overlap or point away from each other on the template.")
+        raise SeqError("The two primers overlap or point away from each other, so no PCR product can form. The forward primer must sit before the reverse primer on the insert.")
     amp = f + t[pf + nf:end] + revcomp(r)
     traw = re.sub(r"[^A-Za-z]", "", template)
     amp_raw = f + traw[pf + nf:end] + revcomp(r)
@@ -163,36 +162,35 @@ def simulate_pcr(template, fwd, rev):
 def assemble_directional(vector, insert_raw, e5, e3, fwd=None, rev=None, name="construct"):
     """Remove the vector stuffer between e5 and e3 and ligate the digested insert directionally."""
     if e5 == e3:
-        raise SeqError("Choose two different enzymes for directional cloning.")
+        raise SeqError("Choose two different enzymes so the insert can only go in one direction.")
     (s5, c5), (s3, c3) = ENZYMES[e5], ENZYMES[e3]
     rep = []
     v5 = find_all(vector.seq, s5, vector.circular, False)
     v3 = find_all(vector.seq, s3, vector.circular, False)
     if len(v5) != 1 or len(v3) != 1:
-        raise SeqError(f"Vector needs exactly one site per enzyme; found {e5}: {len(v5)}, {e3}: {len(v3)}.")
+        raise SeqError(f"The vector must have exactly one site for each enzyme. It has {len(v5)} for {e5} and {len(v3)} for {e3}. Choose enzymes that cut only once.")
     p5, p3 = v5[0][0] + c5, v3[0][0] + c3
     if p5 >= p3:
-        raise SeqError(f"In this vector {e3} cuts before {e5}. Swap the enzymes (or reorient the vector).")
-    rep.append(("pass", f"Vector cut with {e5} + {e3}; {p3 - p5} bp stuffer removed."))
+        raise SeqError(f"In this vector {e3} cuts before {e5}, but the 5' enzyme must come first. Swap the two enzymes.")
+    rep.append(("pass", f"The vector was cut with {e5} and {e3}, which removed a {p3 - p5} bp piece (the stuffer)."))
     ins = _clean_seq(insert_raw)
     info = None
     if _clean_seq(fwd) and _clean_seq(rev):
         amp, info = simulate_pcr(ins, fwd, rev)
-        rep.append(("pass", f"PCR simulated: {len(amp)} bp product (5' tail {info['fwd_tail']} nt, 3' tail {info['rev_tail']} nt)."))
+        rep.append(("pass", f"Simulated PCR made a {len(amp)} bp product. The forward primer adds a {info['fwd_tail']}-base tail and the reverse primer adds a {info['rev_tail']}-base tail."))
     else:
         amp = ins
-        rep.append(("info", "No primers given - using the insert exactly as supplied."))
+        rep.append(("info", "No primers were given, so the insert was used exactly as supplied."))
     a5, a3 = find_all(amp, s5, False, False), find_all(amp, s3, False, False)
     if len(a5) != 1 or len(a3) != 1:
-        raise SeqError(f"Insert/amplicon has {len(a5)} {e5} site(s) and {len(a3)} {e3} site(s); need exactly 1 each "
-                       "(none = missing primer tail, 2+ = internal site that would cut the insert).")
+        raise SeqError(f"The insert (or PCR product) has {len(a5)} {e5} site(s) and {len(a3)} {e3} site(s), but it needs exactly one of each. Zero means a primer tail is missing the site. More than one means an enzyme would also cut inside your insert.")
     i5, i3 = a5[0][0] + c5, a3[0][0] + c3
     if i5 >= i3:
-        raise SeqError(f"Insert has {e3} before {e5}: it would clone backwards. Check primer orientation.")
+        raise SeqError(f"In the insert, {e3} comes before {e5}, so it would clone backwards. Check which primer carries which tail.")
     if a5[0][0] < 3 or len(amp) - (a3[0][0] + len(s3)) < 3:
-        rep.append(("warning", "Fewer than 3 clamp bases outside a restriction site; enzymes cut poorly near DNA ends."))
+        rep.append(("warning", "A restriction site sits very close to the end of the PCR product. Enzymes cut poorly at DNA ends, so add 3 to 6 extra bases before the site in the primer."))
     frag = amp[i5:i3]
-    rep.append(("pass", f"Insert digested; {len(frag)} bp ligated 5'→3' (directional, no flip possible)."))
+    rep.append(("pass", f"The cut insert ({len(frag)} bp) was joined to the vector. Because the two ends differ, it can only go in one direction."))
     frag_raw = info["amp_raw"][i5:i3] if info else re.sub(r"\s+", "", insert_raw)[i5:i3]
     raw = vector.raw[:p5] + frag_raw + vector.raw[p3:]
     shift, feats, dropped = len(frag) - (p3 - p5), [], []
@@ -205,7 +203,7 @@ def assemble_directional(vector, insert_raw, e5, e3, fwd=None, rev=None, name="c
         else:
             dropped.append(f["label"])
     if dropped:
-        rep.append(("warning", "Features removed with the stuffer: " + ", ".join(dropped)))
+        rep.append(("warning", "These labeled parts were inside the removed piece and are gone from the new construct: " + ", ".join(dropped)))
     end = p5 + len(frag)
     feats.append(dict(type="misc_feature", label="insert", start=p5, end=end, strand=1))
     if info:
@@ -240,19 +238,19 @@ def _suggest(vector, amp, k=15):
 def assemble_infusion(vector, insert_raw, e5, e3, fwd, rev, name="construct", min_overlap=15):
     """Vector cut with e5 + e3; tailed PCR product joined by homology (the insert is NOT digested)."""
     if not (_clean_seq(fwd) and _clean_seq(rev)):
-        raise SeqError("In-Fusion mode needs both tailed primers (5' tails = vector overlaps).")
+        raise SeqError("In-Fusion needs both primers. Each primer's 5' tail must copy the end of the cut vector (about 15 bases) so the pieces can join.")
     if e5 == e3:
-        raise SeqError("Choose two different enzymes for the vector digest.")
+        raise SeqError("Choose two different enzymes to cut the vector.")
     (s5, c5), (s3, c3) = ENZYMES[e5], ENZYMES[e3]
     v5, v3 = find_all(vector.seq, s5, vector.circular, False), find_all(vector.seq, s3, vector.circular, False)
     if len(v5) != 1 or len(v3) != 1:
-        raise SeqError(f"Vector needs exactly one site per enzyme; found {e5}: {len(v5)}, {e3}: {len(v3)}.")
+        raise SeqError(f"The vector must have exactly one site for each enzyme. It has {len(v5)} for {e5} and {len(v3)} for {e3}. Choose enzymes that cut only once.")
     p5, p3 = v5[0][0] + c5, v3[0][0] + c3
     if p5 >= p3:
-        raise SeqError(f"In this vector {e3} cuts before {e5}. Swap the enzymes.")
-    rep = [("pass", f"Vector cut with {e5} + {e3}; {p3 - p5} bp stuffer removed.")]
+        raise SeqError(f"In this vector {e3} cuts before {e5}, but the 5' enzyme must come first. Swap the two enzymes.")
+    rep = [("pass", f"The vector was cut with {e5} and {e3}, which removed a {p3 - p5} bp piece (the stuffer).")]
     amp, info = simulate_pcr(insert_raw, fwd, rev)
-    rep.append(("pass", f"PCR simulated: {len(amp)} bp product (5' tail {info['fwd_tail']} nt, 3' tail {info['rev_tail']} nt)."))
+    rep.append(("pass", f"Simulated PCR made a {len(amp)} bp product. The forward primer adds a {info['fwd_tail']}-base tail and the reverse primer adds a {info['rev_tail']}-base tail."))
     left, right = vector.seq[:p5], vector.seq[p3:]
     lim = min(len(amp), 80)
     k1 = next((k for k in range(min(lim, len(left)), min_overlap - 1, -1) if amp[:k] == left[-k:]), 0)
@@ -261,13 +259,13 @@ def assemble_infusion(vector, insert_raw, e5, e3, fwd, rev, name="construct", mi
         sug, msgs = _suggest(vector, amp, min_overlap), []
         ok5, ok3 = ", ".join(sug["5'"]), ", ".join(sug["3'"])
         if not k1:
-            msgs.append(f"The 5' tail has no >={min_overlap} nt match to the {e5}-cut vector end."
-                        + (f" It WOULD match an end cut by: {ok5}." if ok5 else ""))
+            msgs.append(f"The forward primer tail does not match the vector end made by {e5} (at least {min_overlap} matching bases are needed)."
+                        + (f" It would match a vector end cut with: {ok5}. Try that enzyme instead." if ok5 else ""))
         if not k2:
-            msgs.append(f"The 3' tail has no >={min_overlap} nt match to the {e3}-cut vector end."
-                        + (f" It WOULD match an end cut by: {ok3}." if ok3 else ""))
+            msgs.append(f"The reverse primer tail does not match the vector end made by {e3} (at least {min_overlap} matching bases are needed)."
+                        + (f" It would match a vector end cut with: {ok3}. Try that enzyme instead." if ok3 else ""))
         raise SeqError(" ".join(msgs))
-    rep.append(("pass", f"Homology verified: {k1} bp at the {e5} end and {k2} bp at the {e3} end."))
+    rep.append(("pass", f"The primer tails match the cut vector ends by {k1} bases at the {e5} end and {k2} bases at the {e3} end. In-Fusion needs at least 15, so the pieces will join."))
     mid = amp[k1:len(amp) - k2]
     raw = vector.raw[:p5] + info["amp_raw"][k1:len(amp) - k2] + vector.raw[p3:]
     q = p5 + len(mid)
@@ -281,7 +279,7 @@ def assemble_infusion(vector, insert_raw, e5, e3, fwd, rev, name="construct", mi
         else:
             dropped.append(f["label"])
     if dropped:
-        rep.append(("warning", "Features removed with the stuffer: " + ", ".join(dropped)))
+        rep.append(("warning", "These labeled parts were inside the removed piece and are gone from the new construct: " + ", ".join(dropped)))
     t0, t1 = info["fwd_tail"], len(amp) - info["rev_tail"]
     istart, iend = p5 - k1 + t0, p5 + len(mid) + k2 - info["rev_tail"]
     feats += [dict(type="misc_feature", label="insert", start=istart, end=iend, strand=1),
@@ -295,16 +293,14 @@ def assemble_infusion(vector, insert_raw, e5, e3, fwd, rev, name="construct", mi
             internal[n] = hits
     for e in (e5, e3):
         if e in internal:
-            rep.append(("warning", f"Insert has {len(internal[e])} internal {e} site(s) (template pos {internal[e][0] + 1}). "
-                                   "Harmless here because In-Fusion does not digest the insert, but it would cut the insert "
-                                   "in a restriction-cloning strategy or a diagnostic digest."))
+            rep.append(("warning", f"Your insert contains {len(internal[e])} {e} site(s) inside it (first at insert base {internal[e][0] + 1}). This is fine for In-Fusion because the insert is never cut with an enzyme. It would be a problem for restriction cloning or for a diagnostic digest with {e}."))
     product = (left + mid + right)
     for e, b in ((e5, p5), (e3, q)):
         site = ENZYMES[e][0]
         if any(b - len(site) < h <= b for h, _ in find_all(product, site, True, False)):
-            rep.append(("info", f"{e} site is regenerated at the junction."))
+            rep.append(("info", f"The {e} site was recreated where the insert meets the vector, so you can still use {e} there."))
         else:
-            rep.append(("info", f"{e} site is NOT regenerated at the junction."))
+            rep.append(("info", f"The {e} site was not recreated where the insert meets the vector, so {e} will not cut at that junction."))
     meta = dict(insert_start=istart, insert_end=iend, orientation="Forward (primer-defined)",
                 sites=[(e5, p5), (e3, q)], amplicon=len(amp), method="In-Fusion", enzymes=(e5, e3), template=_clean_seq(insert_raw),
                 primers={"Fwd": _clean_seq(fwd), "Rev": _clean_seq(rev)}, overlaps=(k1, k2),
@@ -326,16 +322,16 @@ def locate_context_variant(vid, text, entry):
     t = text.strip().replace("[", "(").replace("]", ")")
     m = CONTEXT_RE.search(t)
     if not m:
-        raise SeqError(f"{vid}: could not read '{text}'. Use e.g. AAGTC(G-T)CCATG or AAGTC(G>T)CCATG.")
+        raise SeqError(f"{vid}: could not read this variant. Write it as some DNA, then the change in brackets, then more DNA, for example AAGTC(G-T)CCATG or AAGTC(G>T)CCATG.")
     left, ref, alt, right = m.group(1).upper(), _clean(m.group(2)), _clean(m.group(3)), m.group(4).upper()
     if len(left) + len(right) < 12:
-        raise SeqError(f"{vid}: need at least 12 bp of flanking sequence (you gave {len(left) + len(right)}).")
+        raise SeqError(f"{vid}: please give at least 12 bases of DNA around the change so it can be found uniquely (you gave {len(left) + len(right)}).")
     wt = left + ref + right
     hits = find_all(entry.seq, wt, entry.circular)
     if not hits:
-        raise SeqError(f"{vid}: flanking sequence not found on either strand of the construct.")
+        raise SeqError(f"{vid}: this DNA was not found in the construct on either strand. Check the sequence and that the insert is in the construct.")
     if len(hits) > 1:
-        raise SeqError(f"{vid}: flanking sequence matches {len(hits)} places - provide a longer context.")
+        raise SeqError(f"{vid}: this DNA matches {len(hits)} places in the construct. Add more surrounding DNA so it matches only one.")
     start, strand = hits[0]
     if strand == "+":
         return Variant(vid, start + len(left), ref, alt, "+")
@@ -349,7 +345,7 @@ def parse_local_variant(vid, coord, entry):
     if not 0 <= pos < len(entry.seq):
         raise SeqError(f"{vid}: position {m.group(1)} is outside the {len(entry.seq)} bp sequence.")
     if entry.seq[pos:pos + len(ref)] != ref:
-        raise SeqError(f"{vid}: base at {m.group(1)} is '{entry.seq[pos:pos + len(ref)]}', not '{ref}'.")
+        raise SeqError(f"{vid}: the construct has '{entry.seq[pos:pos + len(ref)]}' at position {m.group(1)}, not '{ref}'. Check the position.")
     return Variant(vid, pos, ref, alt)
 
 
@@ -377,10 +373,13 @@ def parse_variant_text(text, entry):
         if "," not in line:
             errors.append(f"Line '{line[:40]}': expected 'variant_id,sequence_context'.")
             continue
-        vid, rest = (s.strip() for s in line.split(",", 1))
+        parts = [x.strip() for x in line.split(",", 2)]
+        vid, rest, note = parts[0], parts[1], (parts[2] if len(parts) > 2 else "")
         try:
-            variants.append(parse_local_variant(vid, rest, entry) if LOCAL_RE.match(rest)
-                            else locate_context_variant(vid, rest, entry))
+            v = (parse_local_variant(vid, rest, entry) if LOCAL_RE.match(rest)
+                 else locate_context_variant(vid, rest, entry))
+            v.note = note
+            variants.append(v)
         except SeqError as e:
             errors.append(str(e))
     return variants, errors

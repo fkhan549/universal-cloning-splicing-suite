@@ -1,4 +1,14 @@
 .venv/
+venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 .DS_Store
+
+# Ignore temporary local profile files, keeping Faraz Khan, Default Workspace, and .gitkeep
+data/profiles/*.json
+!data/profiles/.gitkeep
+!data/profiles/faraz-khan.json
+!data/profiles/faraz_khan.json
+!data/profiles/default-workspace.json
+!data/profiles/default_workspace.json
